@@ -18,12 +18,13 @@ CHANNELS = {"game": "Game", "chat": "Chat", "media": "Media"}
 OFF = "off"  # an app the user wants left alone
 SYSTEM = ""  # a channel that plays wherever the system does
 MAX_APPS = 60
+MOVE_TRIES = 5  # then leave the stream where it is: something else wants it there
+MOVE_CHECK_SECONDS = 0.5
 BLUETOOTH_SETTING = "bluetooth.autoswitch-to-headset-profile"
 
 # Matched against a stream's app name, program and Flatpak ID. First match wins. These come before the check for games,
 # because a browser added to Steam as a non-Steam game looks like a game too.
 KNOWN_APPS = [
-    (r"deckycord", "chat", "DeckyCord"),
     (r"vesktop|vencord", "chat", "Vesktop"),
     (r"legcord|armcord", "chat", "Legcord"),
     (r"webcord", "chat", "WebCord"),
@@ -101,12 +102,6 @@ def proc_file(pid: Any, name: str) -> bytes:
         return b""
 
 
-def parent_name(pid: Any) -> str:
-    """The program that started this one. DeckyCord 1.1 plays calls through pacat, so only its parent tells."""
-    stat = proc_file(pid, "stat").rpartition(b")")[2].split()
-    return proc_file(stat[1].decode(), "comm").decode(errors="replace").strip() if len(stat) > 1 else ""
-
-
 def is_game(pid: Any) -> bool:
     return any(v.startswith(GAME_MARKS) and v.partition(b"=")[2] not in (b"", b"0") for v in proc_file(pid, "environ").split(b"\0"))
 
@@ -125,8 +120,7 @@ def identify(props: Dict[str, Any]) -> App:
     flatpak = str(props.get("pipewire.access.portal.app_id") or props.get("application.id") or "")
     # Inside a Flatpak the process ID is the sandbox's own, and means some other process out here
     pid = None if props.get("pipewire.access.portal.app_id") else props.get("application.process.id")
-    helper = parent_name(pid) if binary in ("pacat", "paplay", "pw-play", "pw-cat") else ""
-    about = " ".join((name, binary, flatpak, helper))
+    about = " ".join((name, binary, flatpak))
 
     for pattern, channel, known in KNOWN_APPS:
         if pattern.search(about):
@@ -136,7 +130,7 @@ def identify(props: Dict[str, Any]) -> App:
         return App("steam voice", "Steam voice chat", "chat") if voice else App("steam", "Steam menus", OFF)
 
     if name.lower() in UNHELPFUL or name.startswith("ALSA plug-in"):
-        name = helper or ("" if WINE.match(binary) or binary.lower() in UNHELPFUL else binary) or windows_program(pid) or binary or name or "Unknown app"
+        name = ("" if WINE.match(binary) or binary.lower() in UNHELPFUL else binary) or windows_program(pid) or binary or name or "Unknown app"
     name = re.sub(r"\.(exe|x86_64|x86|bin)$", "", name, flags=re.I)
     if str(props.get("media.role") or "").lower() in ("phone", "communication"):
         channel = "chat"
@@ -376,9 +370,13 @@ class Mixer:
             await self._set(number, *given)
         # A chosen output that's away: play where the system does, and go back when it returns
         target = c["output"] if c["output"] in index else self._own_output(stream, index, system_out)
-        if target in index and stream.get("sink") != index[target] and (not old or old.get("target") != target or old.get("sink") != stream.get("sink")):
+        same = old and old.get("target") == target and old.get("sink") == stream.get("sink")
+        tries = old.get("tries", 0) if same else 0
+        if target in index and stream.get("sink") != index[target] and tries < MOVE_TRIES:
             await self._try("move-sink-input", str(number), target)
-        self.applied[number] = {"channel": channel, "given": given, "target": target, "sink": stream.get("sink")}
+            tries += 1
+            asyncio.get_running_loop().call_later(MOVE_CHECK_SECONDS, self.wake.set)  # a busy sound system can lose it
+        self.applied[number] = {"channel": channel, "given": given, "target": target, "sink": stream.get("sink"), "tries": tries}
 
     @staticmethod
     def _own_output(stream: Dict[str, Any], index: Dict[str, int], system_out: str) -> str:

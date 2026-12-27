@@ -1,6 +1,5 @@
 """Rules that need no sound system."""
 import asyncio
-import json
 import sys
 import tempfile
 import unittest
@@ -47,9 +46,29 @@ class Identify(unittest.TestCase):
         self.check("Steam menus", "off", "Chromium", "steamwebhelper")
         self.check("Steam voice chat", "chat", "WEBRTC VoiceEngine", "steamwebhelper")
 
-    def test_deckycord_plays_through_pacat(self):
-        with mock.patch.object(dm, "parent_name", return_value="deckycord-voice"):
-            self.check("DeckyCord", "chat", "pacat", "pacat", **{"application.process.id": "5"})
+    def test_a_lost_move_is_repeated_but_not_forever(self):
+        async def go():
+            async def nobody(state):
+                pass
+
+            mixer = dm.Mixer(Path("/nonexistent/settings.json"), nobody)
+            mixer.settings["channels"]["chat"]["output"] = "headphones"
+            index = {"speakers": 1, "headphones": 2}
+            stream = {"index": 7, "sink": 1, "properties": props("Discord")}
+            with mock.patch.object(dm, "run", mock.AsyncMock(return_value="")) as run:
+                def moves():
+                    return sum("move-sink-input" in call.args for call in run.await_args_list)
+
+                await mixer._apply(stream, "chat", index, "speakers")
+                await mixer._apply(stream, "chat", index, "speakers")
+                self.assertEqual(moves(), 2)
+                for _ in range(20):
+                    await mixer._apply(stream, "chat", index, "speakers")
+                self.assertEqual(moves(), dm.MOVE_TRIES)
+                await mixer._apply({**stream, "sink": 2}, "chat", index, "speakers")
+                self.assertEqual(moves(), dm.MOVE_TRIES)
+
+        asyncio.run(go())
 
     def test_speaker_tuning_is_left_alone(self):
         self.assertTrue(dm.is_plumbing(props("x", "pipewire", **{"node.link-group": "filter-chain-1"})))

@@ -1,8 +1,17 @@
 import { ButtonItem, DialogButton, DropdownItem, Focusable, Navigation, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
-import { FC, useEffect, useRef, useState } from "react";
+import { ComponentType, FC, useEffect, useRef, useState } from "react";
+import { FaCog, FaComments, FaGamepad, FaMicrophone, FaMicrophoneSlash, FaMusic, FaVolumeMute } from "react-icons/fa";
 import { MixerState, setEnabled, setLevel, setMuted, setOutput, useMixer } from "./api";
 
 export const SETUP = "/dummymixer";
+const BAD = "#ec5f6c";
+const ICONS: Record<string, ComponentType> = { game: FaGamepad, chat: FaComments, media: FaMusic, mic: FaMicrophone };
+
+const ChannelIcon: FC<{ id: string; muted: boolean }> = ({ id, muted }) => {
+  const Icon = ICONS[id];
+  if (muted) return id === "mic" ? <FaMicrophoneSlash color={BAD} /> : <FaVolumeMute color={BAD} />;
+  return <Icon />;
+};
 
 /** Follows your thumb, not the answers from the backend, which come in a little later. */
 const Level: FC<{ id: string; label: string; about: string; level: number; muted: boolean }> = ({ id, label, about, level, muted }) => {
@@ -14,6 +23,7 @@ const Level: FC<{ id: string; label: string; about: string; level: number; muted
   useEffect(() => () => clearTimeout(moving.current), []);
   return (
     <SliderField
+      icon={<ChannelIcon id={id} muted={muted} />}
       label={muted ? `${label} (muted)` : label}
       description={about}
       value={shown}
@@ -39,8 +49,9 @@ const Mutes: FC<{ items: { id: string; name: string; muted: boolean }[] }> = ({ 
         key={c.id}
         aria-label={`${c.muted ? "Unmute" : "Mute"} ${c.name}`}
         onClick={() => void setMuted(c.id, !c.muted)}
-        style={{ flex: 1, minWidth: 0, padding: "8px 2px", fontSize: "13px", ...(c.muted ? { background: "#f2c21b", color: "#1f1f26" } : {}) }}
+        style={{ flex: 1, minWidth: 0, padding: "8px 2px", fontSize: "12px", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}
       >
+        <ChannelIcon id={c.id} muted={c.muted} />
         {c.name}
       </DialogButton>
     ))}
@@ -78,7 +89,7 @@ const Controls: FC<{ state: MixerState }> = ({ state }) => {
           />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => { Navigation.Navigate(SETUP); Navigation.CloseSideMenus(); }}>Apps and outputs</ButtonItem>
+          <ButtonItem layout="below" icon={<FaCog />} onClick={() => { Navigation.Navigate(SETUP); Navigation.CloseSideMenus(); }}>Apps and outputs</ButtonItem>
         </PanelSectionRow>
       </PanelSection>
     </>
@@ -90,7 +101,7 @@ export const Panel: FC = () => {
   if (!state?.ready) return <PanelSection><PanelSectionRow><div>{state?.error ?? "Starting…"}</div></PanelSectionRow></PanelSection>;
   return (
     <>
-      {state.error && <PanelSection><PanelSectionRow><div>{state.error}</div></PanelSectionRow></PanelSection>}
+      {state.error && <PanelSection><PanelSectionRow><div style={{ color: BAD }}>{state.error}</div></PanelSectionRow></PanelSection>}
       {state.enabled && <Controls state={state} />}
       <PanelSection>
         <PanelSectionRow>

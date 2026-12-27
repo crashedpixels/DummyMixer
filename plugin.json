@@ -6,6 +6,6 @@
   "publish": {
     "tags": ["audio", "volume", "mixer", "chat", "bluetooth"],
     "description": "Separate Game, Chat and Media volume in Gaming Mode, each on the speakers, headphones or TV you choose.",
-    "image": "https://raw.githubusercontent.com/SteamDeckHomebrew/decky-plugin-template/main/assets/plugin.png"
+    "image": "https://raw.githubusercontent.com/crashedpixels/DummyMixer/main/assets/logo.png"
   }
 }

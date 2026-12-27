@@ -12,7 +12,7 @@ Game, Chat and Media volume for SteamOS Gaming Mode. It's a [Decky Loader](https
 
 ## Good to know
 - **Voice chat built into a game** is part of the game's sound, so the Game slider controls it.
-- **DeckyCord 2** plays calls through the Discord app, so calls use the Chat slider. Discord's own output device, which DeckyCord can set, is kept unless you choose an output for Chat here.
+- **DeckyCord** plays calls through the Discord app, so calls use the Chat slider. Discord's own output device, which DeckyCord can set, is kept unless you choose an output for Chat here.
 - **Steam's menu sounds** aren't changed. Steam voice chat should land in Chat, but that still needs checking on a Deck.
 - **Turn off Use DummyMixer** and every app that's open goes back to full volume. Removing the plugin does the same.
 

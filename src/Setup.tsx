@@ -1,5 +1,6 @@
 import { DropdownItem, Field, SidebarNavigation, ToggleField } from "@decky/ui";
 import { FC } from "react";
+import { FaThList, FaVolumeUp } from "react-icons/fa";
 import { App, Device, MixerState, setAppChannel, setBluetooth, setChannelOutput, useMixer } from "./api";
 import { SETUP } from "./Panel";
 
@@ -78,8 +79,8 @@ export const Setup: FC = () => (
     title="DummyMixer"
     showTitle
     pages={[
-      { title: "Apps", content: <Apps />, route: `${SETUP}/apps` },
-      { title: "Outputs", content: <Outputs />, route: `${SETUP}/outputs` },
+      { title: "Apps", icon: <FaThList />, content: <Apps />, route: `${SETUP}/apps` },
+      { title: "Outputs", icon: <FaVolumeUp />, content: <Outputs />, route: `${SETUP}/outputs` },
     ]}
   />
 );
