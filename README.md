@@ -2,7 +2,7 @@
 
 Game, Chat and Media volume for SteamOS Gaming Mode. It's a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin, so you never have to open Desktop Mode to turn your friends up or your music down.
 
-> Early version (0.1.0). It's tested against a real PipeWire with simulated devices, but not yet on a Steam Deck.
+> Early version (0.1.1). It's tested against a real PipeWire with simulated devices, but not yet on a Steam Deck.
 
 - **Separate volumes** for Game, Chat, Media and your microphone, with mute buttons.
 - **Apps are sorted for you.** Games go to Game; Discord, Vesktop and TeamSpeak to Chat; browsers and Spotify to Media. Change any of them under **Apps and outputs**, and it's remembered.
