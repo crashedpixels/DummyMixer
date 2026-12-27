@@ -1,0 +1,49 @@
+name: Build & Package DummyMixer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to add the ZIP to releases
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install PipeWire for the tests
+        run: sudo apt-get update && sudo apt-get install -y pipewire pipewire-pulse wireplumber pulseaudio-utils dbus
+      - name: Test
+        run: python3 -m unittest discover -s tests -v
+      - name: Build the ZIP
+        run: ./package-zip.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DummyMixer-installable
+          path: DummyMixer-installable.zip
+      - name: Add the ZIP to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes="release-notes/$TAG.md"
+          if body=$(gh release view "$TAG" --json body --jq .body 2>/dev/null); then
+            if [ -z "$body" ] && [ -f "$notes" ]; then gh release edit "$TAG" --notes-file "$notes"; fi
+          elif [ -f "$notes" ]; then
+            gh release create "$TAG" --verify-tag --notes-file "$notes"
+          else
+            gh release create "$TAG" --verify-tag --generate-notes
+          fi
+          gh release upload "$TAG" DummyMixer-installable.zip --clobber

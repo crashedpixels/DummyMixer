@@ -1,0 +1,11 @@
+{
+  "name": "DummyMixer",
+  "author": "crashedpixels",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["audio", "volume", "mixer", "chat", "bluetooth"],
+    "description": "Separate Game, Chat and Media volume in Gaming Mode, each on the speakers, headphones or TV you choose.",
+    "image": "https://raw.githubusercontent.com/SteamDeckHomebrew/decky-plugin-template/main/assets/plugin.png"
+  }
+}
