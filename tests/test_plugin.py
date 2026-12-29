@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 class PluginTest(unittest.IsolatedAsyncioTestCase):
     async def test_life(self):
         with tempfile.TemporaryDirectory() as folder:
-            decky = types.SimpleNamespace(DECKY_PLUGIN_SETTINGS_DIR=folder, logger=mock.Mock(), emit=mock.AsyncMock())
+            decky = types.SimpleNamespace(DECKY_PLUGIN_SETTINGS_DIR=folder, DECKY_USER_HOME=folder, logger=mock.Mock(), emit=mock.AsyncMock())
             with mock.patch.dict(sys.modules, {"decky": decky}):
                 sys.modules.pop("main", None)
                 main = importlib.import_module("main")
@@ -30,8 +30,15 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
                 decky.emit.assert_awaited()
                 with mock.patch.object(dm, "run", mock.AsyncMock(side_effect=dm.SoundError("No such device"))):
                     self.assertEqual(await plugin.set_output("gone"), "No such device")
+                self.assertIsNone(await plugin.set_game("10", "Copper Run"))
+                self.assertIsNone(await plugin.set_level("game", 7))
+                saved = (await plugin.export_settings())["path"]
+                self.assertIsNone(await plugin.forget_game("10"))
+                self.assertIsNone(await plugin.import_settings(saved))
+                self.assertIn("read", await plugin.import_settings(saved + ".missing"))
                 await plugin._unload()
                 await plugin._uninstall()
+            self.assertIn('"level": 7', Path(folder, "settings.json").read_text())
             self.assertIn('"level": 5', Path(folder, "settings.json").read_text())
 
 

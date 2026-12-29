@@ -107,6 +107,65 @@ class Offline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(again.settings["channels"]["chat"]["level"], 40)
         self.assertEqual(again.settings["apps"]["foo"]["channel"], "chat")
 
+    async def test_a_game_gets_its_own_volumes_at_the_first_change(self):
+        m = self.mixer
+        volumes = lambda: [m.volume(c)["level"] for c in dm.CHANNELS]  # noqa: E731
+        m.set_level("chat", 80)
+        m.set_game("10", "Copper Run")
+        self.assertEqual(volumes(), [100, 80, 100])
+        m.set_level("chat", 80 - 50)
+        m.set_level("game", 60)
+        m.set_muted("media", True)
+        self.assertEqual((volumes(), m.volume("media")["muted"]), ([60, 30, 100], True))
+        m.set_game("20", "Iron Harbor")
+        self.assertEqual((volumes(), m.volume("media")["muted"]), ([100, 80, 100], False))
+        m.set_game(None)
+        m.set_level("chat", 70)
+        m.save()
+        again = self.mixer = dm.Mixer(self.file, mock.AsyncMock())
+        again.set_game("10", "Copper Run")
+        self.assertEqual([again.volume(c)["level"] for c in dm.CHANNELS], [60, 30, 100])
+        again.forget_game("10")
+        self.assertEqual(again.volume("chat")["level"], 70)
+
+    async def test_volumes_for_each_game_can_be_turned_off(self):
+        m = self.mixer
+        m.set_game("10", "Copper Run")
+        m.set_level("game", 60)
+        m.set_per_game(False)
+        self.assertEqual(m.volume("game")["level"], 100)
+        m.set_level("game", 90)
+        m.set_per_game(True)
+        self.assertEqual(m.volume("game")["level"], 60)
+        self.assertEqual(m.settings["channels"]["game"]["level"], 90)
+
+    async def test_only_so_many_games_are_kept(self):
+        for i in range(dm.MAX_GAMES + 5):
+            self.mixer.set_game(str(i), "G")
+            self.mixer.set_level("game", 50)
+        self.assertEqual(len(self.mixer.settings["games"]), dm.MAX_GAMES)
+        self.assertIn(str(dm.MAX_GAMES + 4), self.mixer.settings["games"])
+
+    async def test_settings_go_to_a_file_and_back(self):
+        m = self.mixer
+        m.set_channel_output("chat", "headphones")
+        m.set_game("10", "Copper Run")
+        m.set_level("game", 60)
+        path = m.export(Path(self.dir.name) / "Documents")
+        before = dict(m.settings)
+        m.settings = dm.clean_settings(None)
+        m.restore(path)
+        self.assertEqual(m.settings, before)
+        for text in ("{broken", "[]", '{"app": "DeckyCord", "settings": {}}', '{"app": "DummyMixer"}'):
+            Path(path).write_text(text)
+            with self.assertRaises(dm.SoundError):
+                m.restore(path)
+        self.assertEqual(m.settings, before)
+        Path(path).write_text('{"app": "DummyMixer", "settings": {"games": {"1": 5, "2": {"name": "B", "channels": {"game": {"level": 900}}}}}}')
+        m.restore(path)
+        self.assertEqual(m.settings["games"], {"2": {"name": "B", "channels": {
+            "game": {"level": 100, "muted": False}, "chat": {"level": 100, "muted": False}, "media": {"level": 100, "muted": False}}}})
+
     async def test_old_apps_are_forgotten_but_choices_last_longest(self):
         apps = self.mixer.settings["apps"]
         apps["mine"] = {"name": "Mine", "channel": "chat", "auto": "media"}

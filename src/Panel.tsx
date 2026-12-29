@@ -1,7 +1,7 @@
 import { ButtonItem, DialogButton, DropdownItem, Focusable, Navigation, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { ComponentType, FC, useEffect, useRef, useState } from "react";
 import { FaCog, FaComments, FaGamepad, FaMicrophone, FaMicrophoneSlash, FaMusic, FaVolumeMute } from "react-icons/fa";
-import { MixerState, setEnabled, setLevel, setMuted, setOutput, useMixer } from "./api";
+import { MixerState, forgetGame, setEnabled, setLevel, setMuted, setOutput, useMixer } from "./api";
 
 export const SETUP = "/dummymixer";
 const BAD = "#ec5f6c";
@@ -63,7 +63,7 @@ const Controls: FC<{ state: MixerState }> = ({ state }) => {
   const everything = [...state.channels, ...(mic ? [{ id: "mic", name: "Mic", muted: mic.muted }] : [])];
   return (
     <>
-      <PanelSection title="Volume">
+      <PanelSection title={state.per_game && state.game ? `Volume in ${state.game.name}` : "Volume"}>
         {state.channels.map((c) => (
           <PanelSectionRow key={c.id}>
             <Level id={c.id} label={c.name} about={c.apps.join(", ") || "Nothing playing"} level={c.level} muted={c.muted} />
@@ -77,6 +77,11 @@ const Controls: FC<{ state: MixerState }> = ({ state }) => {
       </PanelSection>
       <PanelSection title="Mute">
         <PanelSectionRow><Mutes items={everything} /></PanelSectionRow>
+        {state.per_game && state.game?.own && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" description="This game has its own Game, Chat and Media volume." onClick={() => void forgetGame(state.game!.id)}>Use the usual volumes</ButtonItem>
+          </PanelSectionRow>
+        )}
       </PanelSection>
       <PanelSection title="Output">
         <PanelSectionRow>
