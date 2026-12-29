@@ -1,7 +1,7 @@
-import { DropdownItem, Field, SidebarNavigation, ToggleField } from "@decky/ui";
+import { ButtonItem, DropdownItem, Field, SidebarNavigation, ToggleField } from "@decky/ui";
 import { FC } from "react";
-import { FaThList, FaVolumeUp } from "react-icons/fa";
-import { App, Device, MixerState, setAppChannel, setBluetooth, setChannelOutput, useMixer } from "./api";
+import { FaGamepad, FaSave, FaThList, FaVolumeUp } from "react-icons/fa";
+import { App, Device, MixerState, exportSettings, forgetGame, importSettings, setAppChannel, setBluetooth, setChannelOutput, setPerGame, useMixer } from "./api";
 import { SETUP } from "./Panel";
 
 const NAMES = { game: "Game", chat: "Chat", media: "Media", off: "Not controlled" };
@@ -74,6 +74,31 @@ const Outputs: FC = () => {
   );
 };
 
+const Games: FC = () => {
+  const state = useMixer();
+  if (!state?.ready) return null;
+  return (
+    <>
+      <ToggleField
+        label="Remember volumes for each game"
+        description="Change a volume while a game runs, and it's kept for that game only. Other games and the home screen use the usual volumes."
+        checked={state.per_game}
+        onChange={(on) => void setPerGame(on)}
+      />
+      {state.games.map((g) => (
+        <ButtonItem key={g.id} label={g.name} onClick={() => void forgetGame(g.id)}>Forget</ButtonItem>
+      ))}
+    </>
+  );
+};
+
+const Backup: FC = () => (
+  <>
+    <ButtonItem label="Save settings to a file" description="Goes to your Documents folder. It replaces one saved earlier the same day." onClick={() => void exportSettings()}>Save</ButtonItem>
+    <ButtonItem label="Load settings from a file" description="Replaces your volumes, app choices and outputs." onClick={() => void importSettings()}>Load</ButtonItem>
+  </>
+);
+
 export const Setup: FC = () => (
   <SidebarNavigation
     title="DummyMixer"
@@ -81,6 +106,8 @@ export const Setup: FC = () => (
     pages={[
       { title: "Apps", icon: <FaThList />, content: <Apps />, route: `${SETUP}/apps` },
       { title: "Outputs", icon: <FaVolumeUp />, content: <Outputs />, route: `${SETUP}/outputs` },
+      { title: "Games", icon: <FaGamepad />, content: <Games />, route: `${SETUP}/games` },
+      { title: "Backup", icon: <FaSave />, content: <Backup />, route: `${SETUP}/backup` },
     ]}
   />
 );

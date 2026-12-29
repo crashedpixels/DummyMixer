@@ -1,4 +1,5 @@
-import { addEventListener, callable, removeEventListener, toaster } from "@decky/api";
+import { addEventListener, callable, openFilePicker, removeEventListener, toaster } from "@decky/api";
+import { Router } from "@decky/ui";
 import { useEffect, useState } from "react";
 
 export type ChannelId = "game" | "chat" | "media";
@@ -10,6 +11,11 @@ export interface MixerState {
   ready: boolean;
   error: string | null;
   enabled: boolean;
+  per_game: boolean;
+  /** The game that's running. own: it has volumes of its own */
+  game: { id: string; name: string; own: boolean } | null;
+  /** Games with volumes of their own */
+  games: Device[];
   channels: Channel[];
   mic: Mic | null;
   apps: App[];
@@ -39,6 +45,39 @@ export const setChannelOutput = change<[channel: string, output: string]>("set_c
 export const setAppChannel = change<[key: string, channel: string | null]>("set_app_channel");
 export const setOutput = change<[output: string]>("set_output");
 export const setBluetooth = change<[highQuality: boolean]>("set_bluetooth");
+export const setPerGame = change<[on: boolean]>("set_per_game");
+export const forgetGame = change<[id: string]>("forget_game");
+const setGame = callable<[id: string | null, name: string], string | null>("set_game");
+const getUserHome = callable<[], string>("get_user_home");
+const saveFile = callable<[], { path?: string; error?: string }>("export_settings");
+const loadFile = change<[path: string]>("import_settings");
+
+export async function exportSettings() {
+  const { path, error } = await saveFile();
+  toaster.toast({ title: "DummyMixer", body: path ? `Saved as ${path}` : error });
+}
+
+export async function importSettings() {
+  const picked = await openFilePicker(0, `${await getUserHome()}/Documents`, true, true, undefined, ["json"]).catch(() => null);  // 0: a file
+  if (picked) await loadFile(picked.realpath);
+}
+
+/** Keeps telling the backend which game is running. Returns how to stop. */
+export function followGame(): () => void {
+  let told: string | null | undefined;
+  const look = async () => {
+    const app = Router.MainRunningApp;
+    const id = app ? String(app.appid) : null;
+    if (id === told) return;
+    const before = told;
+    told = id;
+    if (await setGame(id, app?.display_name ?? "").catch(String)) told = before;  // it's still starting: again next time
+  };
+  void look();
+  const timer = setInterval(() => void look(), 2000);
+  return () => clearInterval(timer);
+}
+
 const getState = callable<[], MixerState>("get_state");
 
 export function useMixer(): MixerState | null {

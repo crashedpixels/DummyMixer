@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, NamedTuple, Optional
 
@@ -18,6 +19,7 @@ CHANNELS = {"game": "Game", "chat": "Chat", "media": "Media"}
 OFF = "off"  # an app the user wants left alone
 SYSTEM = ""  # a channel that plays wherever the system does
 MAX_APPS = 60
+MAX_GAMES = 200
 MOVE_TRIES = 5  # then leave the stream where it is: something else wants it there
 MOVE_CHECK_SECONDS = 0.5
 BLUETOOTH_SETTING = "bluetooth.autoswitch-to-headset-profile"
@@ -163,6 +165,12 @@ def is_headset_mic(name: str) -> bool:
 
 # ---------------------------------------------------------------- settings
 
+def clean_volume(old: Any) -> Dict[str, Any]:
+    old = old if isinstance(old, dict) else {}
+    level = old.get("level")
+    return {"level": max(0, min(100, level)) if isinstance(level, int) and not isinstance(level, bool) else 100, "muted": old.get("muted") is True}
+
+
 def clean_settings(data: Any) -> Dict[str, Any]:
     """Whatever is in the file, give back settings that work."""
     data = data if isinstance(data, dict) else {}
@@ -171,22 +179,23 @@ def clean_settings(data: Any) -> Dict[str, Any]:
     for key in CHANNELS:
         old = saved.get(key) if isinstance(saved, dict) else None
         old = old if isinstance(old, dict) else {}
-        level = old.get("level")
-        channels[key] = {
-            "level": max(0, min(100, level)) if isinstance(level, int) and not isinstance(level, bool) else 100,
-            "muted": old.get("muted") is True,
-            "output": old["output"] if isinstance(old.get("output"), str) else SYSTEM,
-        }
+        channels[key] = {**clean_volume(old), "output": old["output"] if isinstance(old.get("output"), str) else SYSTEM}
     known = {}
     for key, app in (apps.items() if isinstance(apps, dict) else ()):
         if isinstance(app, dict) and isinstance(app.get("name"), str):
             known[key] = {"name": app["name"], "channel": app["channel"] if app.get("channel") in (*CHANNELS, OFF) else None,
                           "auto": app["auto"] if app.get("auto") in (*CHANNELS, OFF) else "media"}
+    games = {}
+    for key, game in (data["games"].items() if isinstance(data.get("games"), dict) else ()):
+        if isinstance(game, dict) and isinstance(game.get("name"), str) and isinstance(game.get("channels"), dict):
+            games[key] = {"name": game["name"], "channels": {c: clean_volume(game["channels"].get(c)) for c in CHANNELS}}
     names = data.get("devices")
     return {
         "enabled": data.get("enabled") is not False,
         "channels": channels,
         "apps": known,
+        "per_game": data.get("per_game") is not False,
+        "games": games,  # the volumes of games that got their own, last changed at the end
         "mic": data["mic"] if isinstance(data.get("mic"), str) else SYSTEM,
         "devices": {k: v for k, v in names.items() if isinstance(v, str)} if isinstance(names, dict) else {},
     }
@@ -208,6 +217,7 @@ class Mixer:
         self.lock = asyncio.Lock()
         self.bluetooth: Optional[bool] = None  # True: kept in high quality. None: this system has no such setting
         self.tasks: List[asyncio.Task] = []
+        self.game: Optional[Dict[str, str]] = None  # the one running, as Steam sees it
 
     # -- life
 
@@ -341,9 +351,12 @@ class Mixer:
         self.settings["devices"] = {k: names[k] for k in sorted(used) if k and k in names}
 
         mic = next((s for s in sources if s["name"] == system_in), None)
+        own = bool(self.game) and self.game["id"] in self.settings["games"]
         return {
-            "ready": True, "error": None, "enabled": self.settings["enabled"],
-            "channels": [{"id": key, "name": CHANNELS[key], **c, "apps": sorted(playing[key]), "away": bool(c["output"]) and c["output"] not in outputs}
+            "ready": True, "error": None, "enabled": self.settings["enabled"], "per_game": self.settings["per_game"],
+            "game": {**self.game, "own": own} if self.game else None,
+            "games": [{"id": k, "name": g["name"]} for k, g in self.settings["games"].items()],
+            "channels": [{"id": key, "name": CHANNELS[key], **c, **self.volume(key), "apps": sorted(playing[key]), "away": bool(c["output"]) and c["output"] not in outputs}
                          for key, c in self.settings["channels"].items()],
             "mic": {"level": percent(mic.get("volume")), "muted": bool(mic.get("mute")), "input": self.settings["mic"], "current": system_in,
                     "away": bool(self.settings["mic"]) and self.settings["mic"] not in inputs} if mic else None,
@@ -365,7 +378,8 @@ class Mixer:
             self.applied[number] = {"channel": channel}
             return
         c = self.settings["channels"][channel]
-        given = (c["level"], c["muted"])
+        volume = self.volume(channel)
+        given = (volume["level"], volume["muted"])
         if not old or old.get("given") != given:
             await self._set(number, *given)
         # A chosen output that's away: play where the system does, and go back when it returns
@@ -414,12 +428,62 @@ class Mixer:
         self.settings["enabled"] = bool(on)
         self._changed()
 
-    def set_level(self, channel: str, level: int) -> None:
-        self.settings["channels"][channel]["level"] = max(0, min(100, int(level)))
+    def volume(self, channel: str) -> Dict[str, Any]:
+        """The level and mute in use: the running game's, once it has its own."""
+        game = self.settings["games"].get(self.game["id"]) if self.game and self.settings["per_game"] else None
+        usual = self.settings["channels"][channel]
+        return game["channels"][channel] if game else {"level": usual["level"], "muted": usual["muted"]}
+
+    def _change_volume(self, channel: str, **change: Any) -> None:
+        if self.game and self.settings["per_game"]:  # the first change in a game gives it volumes of its own
+            games = self.settings["games"]
+            own = {key: {**self.volume(key)} for key in CHANNELS}
+            own[channel].update(change)
+            games.pop(self.game["id"], None)
+            games[self.game["id"]] = {"name": self.game["name"], "channels": own}
+            while len(games) > MAX_GAMES:
+                games.pop(next(iter(games)))
+        else:
+            self.settings["channels"][channel].update(change)
         self._changed()
 
+    def set_level(self, channel: str, level: int) -> None:
+        self._change_volume(channel, level=max(0, min(100, int(level))))
+
     def set_muted(self, channel: str, muted: bool) -> None:
-        self.settings["channels"][channel]["muted"] = bool(muted)
+        self._change_volume(channel, muted=bool(muted))
+
+    def set_game(self, game_id: Optional[str], name: str = "") -> None:
+        self.game = {"id": str(game_id), "name": str(name) or "This game"} if game_id else None
+        self._changed()
+
+    def set_per_game(self, on: bool) -> None:
+        self.settings["per_game"] = bool(on)
+        self._changed()
+
+    def forget_game(self, game_id: str) -> None:
+        """Back to the usual volumes."""
+        self.settings["games"].pop(str(game_id), None)
+        self._changed()
+
+    def export(self, folder: Path) -> str:
+        path = folder / f"DummyMixer-settings-{time.strftime('%Y-%m-%d')}.json"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"app": "DummyMixer", "settings": self.settings}, indent=1), encoding="utf-8")
+        except OSError as exc:
+            raise SoundError(f"The file couldn't be saved: {exc.strerror}") from exc
+        return str(path)
+
+    def restore(self, path: str) -> None:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.loads(f.read(5_000_000))
+        except (OSError, ValueError) as exc:
+            raise SoundError("That file couldn't be read.") from exc
+        if not isinstance(data, dict) or data.get("app") != "DummyMixer" or not isinstance(data.get("settings"), dict):
+            raise SoundError("That isn't a DummyMixer settings file.")
+        self.settings = clean_settings(data["settings"])
         self._changed()
 
     def set_channel_output(self, channel: str, output: str) -> None:

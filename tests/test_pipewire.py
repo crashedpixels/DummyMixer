@@ -124,6 +124,18 @@ class RealSound(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.3)
         self.assertEqual({c["id"]: c["apps"] for c in self.states[-1]["channels"]}, {"game": ["Portal"], "chat": ["Discord"], "media": ["Firefox"]})
 
+    async def test_a_game_brings_its_own_volumes(self):
+        self.play("Vesktop")
+        self.mixer.set_level("chat", 80)
+        await self.until("Vesktop", (80, False, "speakers"))
+        self.mixer.set_game("10", "Copper Run")
+        self.mixer.set_level("chat", 30)
+        await self.until("Vesktop", (30, False, "speakers"))
+        self.mixer.set_game(None)
+        await self.until("Vesktop", (80, False, "speakers"))
+        self.mixer.set_game("10", "Copper Run")
+        await self.until("Vesktop", (30, False, "speakers"))
+
     async def test_chat_on_headphones_survives_a_reconnect(self):
         headphones = self.add_sink("headphones")
         pactl("set-default-sink", "speakers")

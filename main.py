@@ -64,6 +64,29 @@ class Plugin:
     async def set_app_channel(self, key, channel):
         return await self._change(lambda m: m.set_app_channel(key, channel))
 
+    async def set_game(self, game_id, name):
+        return await self._change(lambda m: m.set_game(game_id, name))
+
+    async def set_per_game(self, on):
+        return await self._change(lambda m: m.set_per_game(on))
+
+    async def forget_game(self, game_id):
+        return await self._change(lambda m: m.forget_game(game_id))
+
+    async def get_user_home(self):
+        return decky.DECKY_USER_HOME
+
+    async def export_settings(self):
+        if not self.mixer:
+            return {"error": "DummyMixer is still starting."}
+        try:
+            return {"path": self.mixer.export(Path(decky.DECKY_USER_HOME) / "Documents")}
+        except SoundError as exc:
+            return {"error": str(exc)}
+
+    async def import_settings(self, path):
+        return await self._change(lambda m: m.restore(path))
+
     async def set_output(self, output):
         return await self._change(lambda m: m.set_output(output))
 
